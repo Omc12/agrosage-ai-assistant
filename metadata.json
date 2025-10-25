@@ -1,0 +1,7 @@
+{
+  "name": "AgroSage AI Assistant",
+  "description": "An AI-powered farming assistant that provides tailored recommendations for fertilizers, pest control, and crop management based on your local weather conditions and crop health.",
+  "requestFramePermissions": [
+    "geolocation"
+  ]
+}

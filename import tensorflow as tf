@@ -1,0 +1,181 @@
+import tensorflow as tf
+from tensorflow import keras
+import numpy as np
+from PIL import Image
+import cv2
+import os
+
+class PlantDiseaseClassifier:
+    def __init__(self, model_path="model.h5"):
+        """
+        Initialize the plant disease classifier
+        
+        Args:
+            model_path (str): Path to the trained model.h5 file
+        """
+        self.model_path = model_path
+        self.model = None
+        self.class_names = self._get_class_names()
+        self.load_model()
+    
+    def _get_class_names(self):
+        """
+        Define class names for plant diseases
+        Update this list based on your model's training classes
+        """
+        return [
+            'Apple___Apple_scab',
+            'Apple___Black_rot',
+            'Apple___Cedar_apple_rust',
+            'Apple___healthy',
+            'Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot',
+            'Corn_(maize)___Common_rust_',
+            'Corn_(maize)___Northern_Leaf_Blight',
+            'Corn_(maize)___healthy',
+            'Grape___Black_rot',
+            'Grape___Esca_(Black_Measles)',
+            'Grape___Leaf_blight_(Isariopsis_Leaf_Spot)',
+            'Grape___healthy',
+            'Potato___Early_blight',
+            'Potato___Late_blight',
+            'Potato___healthy',
+            'Tomato___Bacterial_spot',
+            'Tomato___Early_blight',
+            'Tomato___Late_blight',
+            'Tomato___Leaf_Mold',
+            'Tomato___Septoria_leaf_spot',
+            'Tomato___Spider_mites Two-spotted_spider_mite',
+            'Tomato___Target_Spot',
+            'Tomato___Tomato_Yellow_Leaf_Curl_Virus',
+            'Tomato___Tomato_mosaic_virus',
+            'Tomato___healthy'
+        ]
+    
+    def load_model(self):
+        """Load the trained model"""
+        try:
+            if os.path.exists(self.model_path):
+                self.model = keras.models.load_model(self.model_path)
+                print(f"Model loaded successfully from {self.model_path}")
+            else:
+                print(f"Model file not found at {self.model_path}")
+                self.model = None
+        except Exception as e:
+            print(f"Error loading model: {str(e)}")
+            self.model = None
+    
+    def preprocess_image(self, image, target_size=(224, 224)):
+        """
+        Preprocess the image for model prediction
+        
+        Args:
+            image: PIL Image or numpy array
+            target_size: Target size for the model input
+            
+        Returns:
+            Preprocessed image array
+        """
+        if isinstance(image, np.ndarray):
+            image = Image.fromarray(image)
+        
+        # Resize image
+        image = image.resize(target_size)
+        
+        # Convert to RGB if needed
+        if image.mode != 'RGB':
+            image = image.convert('RGB')
+        
+        # Convert to numpy array and normalize
+        img_array = np.array(image)
+        img_array = img_array.astype('float32') / 255.0
+        
+        # Add batch dimension
+        img_array = np.expand_dims(img_array, axis=0)
+        
+        return img_array
+    
+    def predict(self, image):
+        """
+        Predict plant and disease from image
+        
+        Args:
+            image: PIL Image or image path
+            
+        Returns:
+            Dictionary with plant name, disease name, and confidence
+        """
+        if self.model is None:
+            return {
+                "plant_name": "Unknown",
+                "disease_name": "Model not loaded",
+                "confidence": 0.0,
+                "error": "Model not available"
+            }
+        
+        try:
+            # Load image if path is provided
+            if isinstance(image, str):
+                image = Image.open(image)
+            
+            # Preprocess image
+            processed_image = self.preprocess_image(image)
+            
+            # Make prediction
+            predictions = self.model.predict(processed_image)
+            predicted_class_idx = np.argmax(predictions[0])
+            confidence = float(predictions[0][predicted_class_idx])
+            
+            # Get class name
+            predicted_class = self.class_names[predicted_class_idx]
+            
+            # Parse plant and disease names
+            parts = predicted_class.split('___')
+            plant_name = parts[0].replace('_', ' ')
+            disease_name = parts[1].replace('_', ' ') if len(parts) > 1 else "Unknown"
+            
+            return {
+                "plant_name": plant_name,
+                "disease_name": disease_name,
+                "confidence": confidence,
+                "predicted_class": predicted_class,
+                "error": None
+            }
+            
+        except Exception as e:
+            return {
+                "plant_name": "Unknown",
+                "disease_name": "Error in prediction",
+                "confidence": 0.0,
+                "error": str(e)
+            }
+    
+    def get_detailed_analysis(self, prediction_result):
+        """
+        Generate detailed analysis based on prediction
+        
+        Args:
+            prediction_result: Result from predict method
+            
+        Returns:
+            Detailed analysis string
+        """
+        if prediction_result.get("error"):
+            return f"Error in analysis: {prediction_result['error']}"
+        
+        plant = prediction_result["plant_name"]
+        disease = prediction_result["disease_name"]
+        confidence = prediction_result["confidence"]
+        
+        analysis = f"""
+        🌱 **Plant Identified**: {plant}
+        🦠 **Disease/Condition**: {disease}
+        📊 **Confidence**: {confidence:.2%}
+        
+        """
+        
+        if "healthy" in disease.lower():
+            analysis += "✅ **Good News!** Your plant appears to be healthy. Continue with regular care and monitoring."
+        else:
+            analysis += f"⚠️ **Alert!** {disease} detected in your {plant}. This requires attention and proper treatment."
+        
+        return analysis

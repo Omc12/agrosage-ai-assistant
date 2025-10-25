@@ -1,0 +1,162 @@
+import streamlit as st
+import google.generativeai as genai
+from dotenv import load_dotenv
+import os
+from PIL import Image
+import io
+from image_classifier import PlantDiseaseClassifier
+
+# Initialize the plant disease classifier
+@st.cache_resource
+def load_classifier():
+    return PlantDiseaseClassifier("model.h5")
+
+def main():
+    st.set_page_config(
+        page_title="AgroSage AI Assistant",
+        page_icon="🌱",
+        layout="wide"
+    )
+    
+    # Add image upload section
+    st.sidebar.markdown("---")
+    st.sidebar.header("🔍 Plant Disease Detection")
+    
+    uploaded_file = st.sidebar.file_uploader(
+        "Upload a plant image for disease detection",
+        type=['png', 'jpg', 'jpeg'],
+        help="Upload an image of your plant to detect diseases"
+    )
+    
+    # Initialize classifier
+    classifier = load_classifier()
+    
+    # Main content area
+    col1, col2 = st.columns([2, 1])
+    
+    with col1:
+        # Chat interface
+        if "messages" not in st.session_state:
+            st.session_state.messages = []
+        
+        # Display chat messages
+        for message in st.session_state.messages:
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+        
+        # Chat input
+        if prompt := st.chat_input("Ask me anything about agriculture..."):
+            # Add user message to chat history
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            
+            # Display user message
+            with st.chat_message("user"):
+                st.markdown(prompt)
+            
+            # Generate and display assistant response
+            with st.chat_message("assistant"):
+                try:
+                    # Configure Gemini API
+                    load_dotenv()
+                    genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
+                    model = genai.GenerativeModel('gemini-pro')
+                    
+                    # Add context about any recent image analysis
+                    context = ""
+                    if hasattr(st.session_state, 'last_image_analysis'):
+                        context = f"\n\nRecent image analysis: {st.session_state.last_image_analysis}\n\n"
+                    
+                    agriculture_prompt = f"""You are AgroSage, an expert agricultural AI assistant. 
+                    Provide helpful, accurate, and practical advice about farming, crop management, 
+                    plant diseases, pest control, soil health, and sustainable agriculture practices.
+                    {context}
+                    User question: {prompt}"""
+                    
+                    response = model.generate_content(agriculture_prompt)
+                    response_text = response.text
+                    
+                    st.markdown(response_text)
+                    
+                    # Add assistant response to chat history
+                    st.session_state.messages.append({"role": "assistant", "content": response_text})
+                    
+                except Exception as e:
+                    st.error(f"Error: {str(e)}")
+    
+    with col2:
+        st.header("🔍 Image Analysis")
+        
+        if uploaded_file is not None:
+            # Display uploaded image
+            image = Image.open(uploaded_file)
+            st.image(image, caption="Uploaded Image", use_column_width=True)
+            
+            # Analyze image
+            with st.spinner("Analyzing image..."):
+                prediction = classifier.predict(image)
+                
+                if prediction.get("error"):
+                    st.error(f"Error in analysis: {prediction['error']}")
+                else:
+                    # Display results
+                    st.success("Analysis Complete!")
+                    
+                    # Create metrics
+                    col_a, col_b = st.columns(2)
+                    with col_a:
+                        st.metric("Plant", prediction["plant_name"])
+                    with col_b:
+                        st.metric("Condition", prediction["disease_name"])
+                    
+                    # Confidence bar
+                    st.progress(prediction["confidence"])
+                    st.caption(f"Confidence: {prediction['confidence']:.2%}")
+                    
+                    # Detailed analysis
+                    detailed_analysis = classifier.get_detailed_analysis(prediction)
+                    st.markdown(detailed_analysis)
+                    
+                    # Store analysis for context
+                    st.session_state.last_image_analysis = detailed_analysis
+                    
+                    # Generate AI recommendations
+                    if st.button("Get AI Recommendations"):
+                        with st.spinner("Generating recommendations..."):
+                            try:
+                                load_dotenv()
+                                genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
+                                model = genai.GenerativeModel('gemini-pro')
+                                
+                                recommendation_prompt = f"""
+                                Based on the plant disease detection results:
+                                Plant: {prediction['plant_name']}
+                                Disease/Condition: {prediction['disease_name']}
+                                Confidence: {prediction['confidence']:.2%}
+                                
+                                Provide detailed recommendations including:
+                                1. Treatment options
+                                2. Prevention measures
+                                3. Care instructions
+                                4. When to seek professional help
+                                
+                                Keep it practical and actionable for farmers.
+                                """
+                                
+                                response = model.generate_content(recommendation_prompt)
+                                st.markdown("### 💡 AI Recommendations")
+                                st.markdown(response.text)
+                                
+                            except Exception as e:
+                                st.error(f"Error generating recommendations: {str(e)}")
+        else:
+            st.info("Upload an image to analyze your plant's health")
+            st.markdown("""
+            **How it works:**
+            1. Upload a clear image of your plant
+            2. Our AI model will identify the plant and any diseases
+            3. Get detailed analysis and recommendations
+            4. Ask follow-up questions in the chat
+            """)
+
+if __name__ == "__main__":
+    main()
